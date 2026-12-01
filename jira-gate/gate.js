@@ -155,9 +155,6 @@
     .sqrt { display: inline-flex; align-items: stretch; }
     .sqrt > span { border-top: 1.5px solid currentColor; padding: 1px 2px 0; }
     .formula sup { font-size: 0.6em; vertical-align: 0.8em; line-height: 0; }
-    .coefs { margin-top: 10px; text-align: center; font-size: 12px; line-height: 16px; color: var(--ds-text-subtle); font-variant-numeric: tabular-nums; }
-    .coefs b { font-weight: 600; color: var(--ds-text); }
-    .coefs i { font-family: "Times New Roman", Times, serif; font-size: 1.1em; }
     .fields { display: flex; gap: 8px; margin-top: 16px; }
     .field { flex: 1; }
     label { display: block; font-size: 12px; line-height: 16px; font-weight: 653; color: var(--ds-text-subtle); margin-bottom: 4px; }
@@ -217,7 +214,6 @@
                   <span>2<i>a</i></span>
                 </span>
               </div>
-              <div class="coefs" data-coefs></div>
             </div>
             <div class="fields">
               <div class="field">
@@ -272,9 +268,6 @@
   function setProblem() {
     problem = generate();
     $('[data-eq]').innerHTML = equationHTML(problem);
-    const i = (s) => `<i>${s}</i>`;
-    $('[data-coefs]').innerHTML =
-      `${i('a')} = <b>${fmt(problem.a)}</b> &nbsp;&middot;&nbsp; ${i('b')} = <b>${fmt(problem.b)}</b> &nbsp;&middot;&nbsp; ${i('c')} = <b>${fmt(problem.c)}</b> &nbsp;&middot;&nbsp; ${i('y')} = <b>${fmt(problem.y)}</b>`;
     $('[data-x1]').value = '';
     $('[data-x2]').value = '';
     $('[data-meta]').textContent = CONFIG.solvesRequired > 1 ? `${solves + 1} / ${CONFIG.solvesRequired}` : '';

@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Jira Gate",
+  "version": "1.0.0",
+  "description": "Verification gate for Jira.",
+  "permissions": ["storage"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Jira Gate: ON" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.atlassian.net/*"],
+      "js": ["gate.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

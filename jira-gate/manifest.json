@@ -8,7 +8,7 @@
   "action": { "default_title": "Jira Gate: ON" },
   "content_scripts": [
     {
-      "matches": ["https://*.atlassian.net/*"],
+      "matches": ["https://*.atlassian.net/*", "*://jira.knowitops.com/*"],
       "js": ["gate.js"],
       "run_at": "document_idle"
     }

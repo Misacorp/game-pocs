@@ -5,6 +5,7 @@
     delayMs: 1200,          // wait so Jira looks like it loaded first
     unlockMinutes: 30,      // stay unlocked in this tab after solving
     solvesRequired: 1,
+    proofStrokes: 10,       // drags on the chalkboard needed before a correct answer counts
     lockKey: 'KeyL',        // Alt+Shift+L: lock now
     escapeKey: 'KeyU',      // Alt+Shift+U: emergency unlock
   };
@@ -108,11 +109,12 @@
       backdrop-filter: blur(8px) saturate(0.8);
       -webkit-backdrop-filter: blur(8px) saturate(0.8);
       display: flex; align-items: flex-start; justify-content: center;
-      padding-top: 12vh;
+      padding: 12vh 16px 16px; overflow: auto;
       opacity: 0; transition: opacity 220ms cubic-bezier(0.15, 1, 0.3, 1);
     }
     .blanket.in { opacity: 1; }
-    .modal {
+    .stage { display: flex; align-items: stretch; justify-content: center; gap: 16px; flex-wrap: wrap; }
+    .modal, .board {
       width: 400px; max-width: calc(100vw - 32px);
       background: #FFFFFF;
       border-radius: 4px;
@@ -120,8 +122,9 @@
       transform: translateY(16px); transition: transform 320ms cubic-bezier(0.15, 1, 0.3, 1);
       outline: none;
     }
-    .blanket.in .modal { transform: none; }
-    .modal.shake { animation: shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+    .board { display: flex; flex-direction: column; transition-delay: 40ms; }
+    .blanket.in .modal, .blanket.in .board { transform: none; }
+    .modal.shake, .board.shake { animation: shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97); }
     @keyframes shake {
       10%, 90% { transform: translateX(-2px); }
       20%, 80% { transform: translateX(4px); }
@@ -187,6 +190,20 @@
     .btn.primary:hover { background: var(--ds-brand-hover); }
     .btn.primary:active { background: var(--ds-brand-pressed); }
     .btn[disabled] { pointer-events: none; opacity: 0.6; }
+    .board header { padding: 20px 16px 12px 24px; }
+    h2 { margin: 0; font-size: 16px; line-height: 20px; font-weight: 653; flex: 1; }
+    .chalk {
+      position: relative; flex: 1; min-height: 300px; margin: 0 24px 24px; border-radius: 3px; overflow: hidden;
+      background:
+        radial-gradient(ellipse at 30% 20%, rgba(255,255,255,0.06), transparent 60%),
+        radial-gradient(ellipse at 75% 80%, rgba(255,255,255,0.04), transparent 55%),
+        #2B4136;
+      box-shadow: inset 0 0 0 1px rgba(0,0,0,0.25), inset 0 0 40px rgba(0,0,0,0.35);
+      transition: box-shadow 0.2s ease-in-out;
+    }
+    .chalk.invalid { box-shadow: inset 0 0 0 2px var(--ds-danger-border), inset 0 0 40px rgba(0,0,0,0.35); }
+    .chalk canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+    .stage.solved .board { opacity: 0; transition: opacity 200ms ease-out; }
     .done { display: none; flex-direction: column; align-items: center; gap: 8px; padding: 8px 24px 32px; color: var(--ds-success); }
     .done span { color: var(--ds-text); font-weight: 600; }
     .modal.solved .body, .modal.solved footer { display: none; }
@@ -196,6 +213,7 @@
   const HTML = `
     <div class="root">
       <div class="blanket" part="blanket">
+       <div class="stage">
         <section class="modal" role="dialog" aria-modal="true" aria-labelledby="jg-title" tabindex="-1">
           <header>
             <span class="ico">${ICONS.shield}</span>
@@ -234,6 +252,14 @@
           </footer>
           <div class="done">${ICONS.success}<span>Verified</span></div>
         </section>
+        <section class="board" aria-labelledby="jg-proof">
+          <header>
+            <h2 id="jg-proof">Show proof of work</h2>
+            <button class="btn subtle" type="button" data-clear>Clear</button>
+          </header>
+          <div class="chalk" data-chalk><canvas data-canvas></canvas></div>
+        </section>
+       </div>
       </div>
     </div>
   `;
@@ -245,6 +271,7 @@
   let problem = null;
   let solves = 0;
   let attempts = 0;
+  let board = null;
 
   const $ = (sel) => host.shadowRoot.querySelector(sel);
 
@@ -273,21 +300,133 @@
     $('[data-meta]').textContent = CONFIG.solvesRequired > 1 ? `${solves + 1} / ${CONFIG.solvesRequired}` : '';
   }
 
-  function showError(text) {
+  function shake(el) {
+    el.classList.remove('shake');
+    void el.offsetWidth;
+    el.classList.add('shake');
+  }
+
+  function showError(text, proof) {
     $('[data-msgtext]').textContent = text;
     $('[data-msg]').classList.add('show');
+    if (proof) {
+      $('[data-chalk]').classList.add('invalid');
+      shake($('.board'));
+      return;
+    }
     $('[data-x1]').classList.add('invalid');
     $('[data-x2]').classList.add('invalid');
-    const m = $('.modal');
-    m.classList.remove('shake');
-    void m.offsetWidth;
-    m.classList.add('shake');
+    shake($('.modal'));
   }
 
   function clearError() {
     $('[data-msg]').classList.remove('show');
     $('[data-x1]').classList.remove('invalid');
     $('[data-x2]').classList.remove('invalid');
+    $('[data-chalk]').classList.remove('invalid');
+  }
+
+  /* ---------- chalkboard ---------- */
+
+  function createBoard(canvas) {
+    const ctx = canvas.getContext('2d');
+    let strokes = [];
+    let current = null;
+    let w = 0;
+    let h = 0;
+
+    function segment(a, b) {
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(245, 245, 240, 0.85)';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(245, 245, 240, 0.25)';
+      ctx.lineWidth = 1.2;
+      const j = () => (Math.random() - 0.5) * 2.4;
+      ctx.beginPath();
+      ctx.moveTo(a[0] + j(), a[1] + j());
+      ctx.lineTo(b[0] + j(), b[1] + j());
+      ctx.stroke();
+    }
+
+    function dot(p) {
+      ctx.fillStyle = 'rgba(245, 245, 240, 0.85)';
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function redraw() {
+      ctx.clearRect(0, 0, w, h);
+      strokes.forEach((pts) => {
+        if (pts.length === 1) dot(pts[0]);
+        for (let i = 1; i < pts.length; i++) segment(pts[i - 1], pts[i]);
+      });
+    }
+
+    function resize() {
+      const r = canvas.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const dpr = window.devicePixelRatio || 1;
+      w = r.width;
+      h = r.height;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      redraw();
+    }
+
+    const point = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    };
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+      current = { pts: [point(e)], moved: false };
+      strokes.push(current.pts);
+      dot(current.pts[0]);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!current) return;
+      const p = point(e);
+      const last = current.pts[current.pts.length - 1];
+      if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 1.5) return;
+      current.pts.push(p);
+      current.moved = true;
+      segment(last, p);
+    });
+    const end = () => {
+      if (!current) return;
+      if (current.moved) {
+        api.drags++;
+        if (api.drags >= CONFIG.proofStrokes) $('[data-chalk]').classList.remove('invalid');
+      }
+      current = null;
+    };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+
+    const api = {
+      drags: 0,
+      clear() {
+        strokes = [];
+        current = null;
+        api.drags = 0;
+        redraw();
+      },
+      destroy() { ro.disconnect(); },
+    };
+    return api;
   }
 
   function verify() {
@@ -301,6 +440,10 @@
     attempts++;
     const got = [v1, v2].sort((p, q) => p - q);
     if (got[0] === problem.roots[0] && got[1] === problem.roots[1]) {
+      if (board.drags < CONFIG.proofStrokes) {
+        showError('Show proof of work', true);
+        return;
+      }
       solves++;
       clearError();
       if (solves >= CONFIG.solvesRequired) return succeed();
@@ -315,6 +458,7 @@
 
   function succeed() {
     $('.modal').classList.add('solved');
+    $('.stage').classList.add('solved');
     markUnlocked();
     setTimeout(unlock, 900);
   }
@@ -345,6 +489,8 @@
     ['keydown', 'keypress', 'keyup', 'paste', 'copy', 'cut'].forEach((t) => host.addEventListener(t, stopAtHost));
 
     setProblem();
+    board = createBoard($('[data-canvas]'));
+    $('[data-clear]').addEventListener('click', () => board.clear());
 
     $('[data-help]').addEventListener('click', (e) => {
       const btn = e.currentTarget;
@@ -352,12 +498,7 @@
       btn.setAttribute('aria-expanded', String(open));
     });
     $('[data-verify]').addEventListener('click', verify);
-    $('[data-cancel]').addEventListener('click', () => {
-      const m = $('.modal');
-      m.classList.remove('shake');
-      void m.offsetWidth;
-      m.classList.add('shake');
-    });
+    $('[data-cancel]').addEventListener('click', () => shake($('.modal')));
     ['[data-x1]', '[data-x2]'].forEach((sel) => {
       const el = $(sel);
       el.addEventListener('input', clearError);
@@ -387,6 +528,8 @@
     keepAlive = null;
     BLOCKED.forEach((t) => window.removeEventListener(t, blockOutside, true));
     if (document.body) document.body.inert = false;
+    board && board.destroy();
+    board = null;
     const h = host;
     host = null;
     const blanket = h.shadowRoot.querySelector('.blanket');

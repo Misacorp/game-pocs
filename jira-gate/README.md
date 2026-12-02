@@ -12,4 +12,6 @@ Toolbar icon toggles ON/OFF.
 - `Alt+Shift+L` lock now
 - `Alt+Shift+U` emergency unlock
 
+A correct answer is rejected until there are 10 drags on the chalkboard (`proofStrokes`); Clear resets the count.
+
 Settings: `CONFIG` at the top of `gate.js` (rebuild the bookmarklet after editing).
